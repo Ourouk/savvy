@@ -322,6 +322,16 @@ body .p-button-icon-only {
   align-items: center;
   gap: 20px;
 }
+.slider-row label {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  line-height: 1.25;
+}
+.expense-icon {
+  white-space: nowrap;
+  font-size: 1rem;
+}
 body .slider-row input {
   padding: 8px;
   text-align: right;

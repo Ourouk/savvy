@@ -15,6 +15,15 @@ const emit = defineEmits<{ save: [b: Budget]; cancel: []; import: [] }>();
 const step = ref(0);
 const attempted = ref(false);
 const income = ref(props.budget?.income ?? null);
+const categoryIcons: Record<string, string> = {
+  Housing: "🏠⚡💧",
+  Food: "🥗",
+  Transport: "🚌",
+  "Bills & subscriptions": "🧾",
+  Savings: "💰",
+  "Safety margin": "🛟",
+  Other: "📦",
+};
 const expenses = ref(
   cats.map((_, k) => (props.budget?.expenses[k] ?? 0) / 100),
 );
@@ -106,7 +115,12 @@ function next() {
         </div>
         <div class="slider-grid">
           <div class="slider-row" v-for="(name, k) in cats" :key="name">
-            <label :for="'expense' + k">{{ name }}</label>
+            <label :for="'expense' + k">
+              <span class="expense-icon" aria-hidden="true">{{
+                categoryIcons[name]
+              }}</span>
+              {{ name }}
+            </label>
             <Slider
               :modelValue="expenses[k] || 0"
               @update:modelValue="(v) => (expenses[k] = Number(v))"
@@ -166,7 +180,10 @@ function next() {
         :class="{ warn: available < 0 }"
         aria-live="polite"
       >
-        {{ available < 0 ? "Over income by" : "Shopping allowance" }}
+        <span
+          ><span aria-hidden="true">{{ available < 0 ? "⚠️" : "🛍️" }}</span>
+          {{ available < 0 ? "Over income by" : "Shopping allowance" }}</span
+        >
         <b>{{ money(Math.abs(available)) }}</b>
       </div>
       <div class="row controls">

@@ -101,6 +101,9 @@ it(
     await vi.waitFor(() => expect(wrapper.text()).toContain("Monthly income"));
     await fill(0, 1100);
     await click("Continue");
+    const icons = wrapper.findAll(".expense-icon");
+    expect(icons).toHaveLength(7);
+    expect(icons[0].text()).toBe("🏠⚡💧");
     await fill(0, 950);
     expect(wrapper.text()).toContain("€150");
     await click("Continue");
