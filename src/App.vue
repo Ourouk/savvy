@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import {
+  ref,
+  computed,
+  onMounted,
+  onUnmounted,
+  defineAsyncComponent,
+} from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import InputText from "primevue/inputtext";
 import ProgressBar from "primevue/progressbar";
 import Message from "primevue/message";
 import BudgetWizard from "./BudgetWizard.vue";
-import { defineAsyncComponent } from "vue";
 const IdeaDialog = defineAsyncComponent(() => import("./IdeaDialog.vue"));
 import { read, write } from "./storage";
 import {
@@ -48,8 +53,9 @@ const progress = computed(() =>
       ? 100
       : 0,
 );
-const list = computed(() =>
-  state.value.items
+const list = computed(() => {
+  const sum = budget.value;
+  return state.value.items
     .filter(
       (i) =>
         i.state === tab.value &&
@@ -57,8 +63,8 @@ const list = computed(() =>
           .toLowerCase()
           .includes(query.value.toLowerCase()),
     )
-    .map((i) => ({ i, decision: assess(i, state.value, now.value) })),
-);
+    .map((i) => ({ i, decision: assess(i, state.value, now.value, sum) }));
+});
 const timer = setInterval(() => (now.value = Date.now()), 60000);
 onUnmounted(() => clearInterval(timer));
 onMounted(async () => {
@@ -99,19 +105,19 @@ function switchTab(key: Item["state"]) {
 async function saveBudget(b: Budget) {
   if (await commit({ ...state.value, budget: b })) editing.value = false;
 }
-async function save(i: Item, stay: boolean) {
+async function save(i: Item, stay: boolean, done?: (ok: boolean) => void) {
   const items = state.value.items;
-  if (
-    await commit({
-      ...state.value,
-      items: items.some((v) => v.id === i.id)
-        ? items.map((v) => (v.id === i.id ? i : v))
-        : [i, ...items],
-    })
-  ) {
+  const ok = await commit({
+    ...state.value,
+    items: items.some((v) => v.id === i.id)
+      ? items.map((v) => (v.id === i.id ? i : v))
+      : [i, ...items],
+  });
+  if (ok) {
     if (!stay) current.value = undefined;
     if (i.state !== "archive") switchTab(i.state);
   }
+  done?.(ok);
 }
 async function remove() {
   if (
@@ -138,38 +144,40 @@ async function restore() {
   const f = file.value?.files?.[0];
   if (!f) return;
   file.value!.value = "";
+  let data: State;
   try {
     if (f.size > 20e6) throw Error();
-    const data = readBackup(JSON.parse(await f.text()));
-    const ids = new Set(state.value.items.map((i) => i.id));
-    const additions = data.items.filter((i) => !ids.has(i.id));
-    const useBudget =
-      !!data.budget &&
-      (!state.value.budget ||
-        confirm("Use the backup budget? Cancel to keep your current budget."));
-    if (
-      !confirm(
-        "Import " +
-          additions.length +
-          " new item(s)" +
-          (useBudget ? " and the saved budget" : "") +
-          "? Existing items stay unchanged.",
-      )
-    )
-      return;
-    if (
-      await commit({
-        ...state.value,
-        items: [...state.value.items, ...additions],
-        budget: useBudget ? data.budget : state.value.budget,
-      })
-    ) {
-      settings.value = false;
-      editing.value = false;
-      switchTab("wish");
-    }
+    data = readBackup(JSON.parse(await f.text()));
   } catch {
     alert("Choose a valid Savvy JSON export smaller than 20 MB.");
+    return;
+  }
+  const ids = new Set(state.value.items.map((i) => i.id));
+  const additions = data.items.filter((i) => !ids.has(i.id));
+  const useBudget =
+    !!data.budget &&
+    (!state.value.budget ||
+      confirm("Use the backup budget? Cancel to keep your current budget."));
+  if (
+    !confirm(
+      "Import " +
+        additions.length +
+        " new item(s)" +
+        (useBudget ? " and the saved budget" : "") +
+        "? Existing items stay unchanged.",
+    )
+  )
+    return;
+  if (
+    await commit({
+      ...state.value,
+      items: [...state.value.items, ...additions],
+      budget: useBudget ? data.budget : state.value.budget,
+    })
+  ) {
+    settings.value = false;
+    editing.value = false;
+    switchTab("wish");
   }
 }
 async function wipe() {

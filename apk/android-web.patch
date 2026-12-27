@@ -1,0 +1,119 @@
+diff --git a/src/App.vue b/src/App.vue
+index 39a1e2f..d58274f 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -71,7 +71,7 @@ onMounted(async () => {
+     ready.value = true;
+   } catch {
+     error.value =
+-      "Cannot open local data. Allow browser storage and reload this page.";
++      "Cannot open local data. Allow app storage and reload this page.";
+   }
+ });
+ async function commit(data: State) {
+@@ -85,7 +85,7 @@ async function commit(data: State) {
+     alert(
+       e instanceof Error && e.message.startsWith("Another")
+         ? e.message
+-        : "Could not save. Check the fields and available browser storage.",
++        : "Could not save. Check the fields and available app storage.",
+     );
+     return false;
+   } finally {
+@@ -124,15 +124,7 @@ async function remove() {
+     current.value = undefined;
+ }
+ function download() {
+-  const link = document.createElement("a");
+-  link.href = URL.createObjectURL(
+-    new Blob([JSON.stringify({ ...state.value, format: "savvy-1" }, null, 2)], {
+-      type: "application/json",
+-    }),
+-  );
+-  link.download = "savvy-" + date() + ".json";
+-  link.click();
+-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
++  (window as any).SavvyAndroid.exportJson(JSON.stringify({ ...state.value, format: "savvy-1" }, null, 2), date());
+ }
+ async function restore() {
+   const f = file.value?.files?.[0];
+@@ -175,7 +167,7 @@ async function restore() {
+ async function wipe() {
+   if (
+     prompt(
+-      "Type CLEAR to permanently remove all Savvy records in this browser.",
++      "Type CLEAR to permanently remove all Savvy records in this app.",
+     ) === "CLEAR" &&
+     (await commit({ ...empty(), rev: state.value.rev }))
+   ) {
+@@ -192,7 +184,7 @@ async function persist() {
+         : "Your browser declined. Keep a backup.",
+     );
+   } catch {
+-    alert("Persistent storage is unavailable in this browser.");
++    alert("Persistent storage is unavailable in this app.");
+   }
+ }
+ </script>
+@@ -425,9 +417,7 @@ async function persist() {
+   >
+     <div class="stack">
+       <p>
+-        Each browser has its own wishlist. Anyone using this browser profile can
+-        see it. Clearing site data removes it.
+-      </p>
++        This wishlist stays on this device. Uninstalling Savvy or clearing app storage removes it. Export a backup before switching devices.</p>
+       <h3>Move or back up your data</h3>
+       <p>
+         Exports include your budget, notes and purchases in plain text. Keep
+@@ -441,22 +431,11 @@ async function persist() {
+         />
+       </div>
+       <hr />
+-      <h3>Use Savvy offline</h3>
+-      <p>
+-        {{
+-          offline
+-            ? "Offline support is active for this browser."
+-            : "Offline setup is pending or unavailable here."
+-        }}
+-        Choose Install app or Add to Home Screen in your browser menu if
+-        available.
+-      </p>
+-      <Button outlined label="Request persistent storage" @click="persist" />
+-      <hr />
++      <h3>Offline access</h3><p>Savvy works offline. Shopping links open in your browser and need a connection.</p><hr />
+       <Button
+         severity="danger"
+         text
+-        label="Clear this browser’s data"
++        label="Clear this app’s data"
+         @click="wipe"
+       /></div
+   ></Dialog>
+diff --git a/src/BudgetWizard.vue b/src/BudgetWizard.vue
+index 7744431..32e0c14 100644
+--- a/src/BudgetWizard.vue
++++ b/src/BudgetWizard.vue
+@@ -59,7 +59,7 @@ function next() {
+       <p>Make room for things you love while keeping everyday needs covered.</p>
+       <img src="/bags.svg" alt="" />
+       <div class="privacy">
+-        <i class="pi pi-lock"></i> Your budget stays in this browser.
++        <i class="pi pi-lock"></i> Your budget stays in this app.
+       </div>
+     </aside>
+     <form class="stack" @submit.prevent="next">
+diff --git a/vite.config.ts b/vite.config.ts
+index 7cd52fb..7b092bb 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -7,7 +7,7 @@ export default defineConfig({
+     vue(),
+     VitePWA({
+       manifest: false,
+-      injectRegister: "auto",
++      disable: true,
+       workbox: {
+         globPatterns: ["**/*.{html,js,css,svg,png,woff,woff2,webmanifest}"],
+         navigateFallback: "index.html",

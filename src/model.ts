@@ -143,8 +143,13 @@ export function delay(i: Item, b: Budget) {
   if (time === 0 && (duplicate === 2 || fit === 2)) h += 24;
   return Math.round(h * (b.mode === 2 ? 1.5 : 1));
 }
-export function assess(i: Item, s: State, now = Date.now()): [string, string] {
-  const { limit, left } = totals(s, date(new Date(now))),
+export function assess(
+  i: Item,
+  s: State,
+  now = Date.now(),
+  sum = totals(s, date(new Date(now))),
+): [string, string] {
+  const { limit, left } = sum,
     n = cost(i);
   const a = i.answers;
   const until =

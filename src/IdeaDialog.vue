@@ -31,7 +31,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
-  save: [x: Item, stay: boolean];
+  save: [x: Item, stay: boolean, done?: (ok: boolean) => void];
   remove: [];
 }>();
 const x = ref<Item>({ ...props.item });
@@ -41,7 +41,9 @@ const answers = ref<(number | null)[]>(
 );
 const amount = computed(() => cost(x.value));
 const budget = computed(() => totals(props.state, date(new Date(props.now))));
-const verdict = computed(() => assess(x.value, props.state, props.now));
+const verdict = computed(() =>
+  assess(x.value, props.state, props.now, budget.value),
+);
 const days = computed(() => {
   const d = new Date(props.now);
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -73,10 +75,11 @@ function inferName() {
     if (/[a-z]{3}/i.test(slug)) x.value.name = slug.slice(0, 250);
   } catch {}
 }
-function save(stay = false) {
-  emit("save", { ...x.value }, stay);
+function save(stay = false, done?: (ok: boolean) => void) {
+  emit("save", { ...x.value }, stay, done);
 }
 function edit(follow: boolean) {
+  error.value = "";
   x.value.name = x.value.name.trim();
   x.value.url = x.value.url.trim();
   if (!x.value.name) {
@@ -97,15 +100,17 @@ function edit(follow: boolean) {
     x.value.reflected = undefined;
     answers.value = Array(5).fill(null);
   }
-  save(follow);
-  if (follow) screen.value = "reflect";
+  save(follow, (ok) => {
+    if (ok && follow) screen.value = "reflect";
+  });
 }
 function reflect() {
   if (answers.value.some((a) => a == null)) return;
   x.value.answers = answers.value.slice() as Item["answers"];
   x.value.reflected ??= Date.now();
-  save(true);
-  screen.value = "detail";
+  save(true, (ok) => {
+    if (ok) screen.value = "detail";
+  });
 }
 function buy() {
   if (!when.value || date(when.value) > date() || paid.value == null) {

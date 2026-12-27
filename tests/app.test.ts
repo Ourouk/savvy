@@ -5,6 +5,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import PrimeVue from "primevue/config";
 import InputNumber from "primevue/inputnumber";
 import App from "../src/App.vue";
+import * as storage from "../src/storage";
 import { read, write } from "../src/storage";
 import {
   newItem,
@@ -22,6 +23,31 @@ const budget = {
 };
 const item = { ...newItem(), price: 7500, shipping: 0, name: "Jacket" };
 const state = { ...empty(), budget, items: [item] };
+function dom() {
+  window.scrollTo = vi.fn();
+  window.matchMedia = vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  })) as any;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  if (!File.prototype.text)
+    File.prototype.text = function () {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => reject(r.error);
+        r.readAsText(this);
+      });
+    };
+}
 it("handles affordability, unknown costs, reflection and a budget reset", () => {
   expect(totals(state).left).toBe(15000);
   expect(assess({ ...item, shipping: null }, state)[0]).toBe("Check shipping");
@@ -59,20 +85,7 @@ it(
   "sets the allowance and stores an idea and purchase locally",
   { timeout: 15000 },
   async () => {
-    window.scrollTo = vi.fn();
-    window.matchMedia = vi.fn(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })) as any;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
+    dom();
     const wrapper = mount(App, {
       attachTo: document.body,
       global: {
@@ -163,3 +176,133 @@ it(
     wrapper.unmount();
   },
 );
+it("keeps the edit screen open when a save fails", async () => {
+  dom();
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  vi.spyOn(storage, "read").mockResolvedValue({ ...state, rev: 1 });
+  const failed = vi
+    .spyOn(storage, "write")
+    .mockRejectedValue(Error("Another tab changed the wishlist."));
+  const wrapper = mount(App, {
+    attachTo: document.body,
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      stubs: { teleport: true },
+    },
+  });
+  try {
+    await vi.waitFor(() => expect(wrapper.text()).toContain("Add idea"));
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text().trim() === "Add idea")!
+      .trigger("click");
+    await vi.waitFor(() =>
+      expect(
+        wrapper.find('input[placeholder="What caught your eye?"]').exists(),
+      ).toBe(true),
+    );
+    await wrapper
+      .get('input[placeholder="What caught your eye?"]')
+      .setValue("Jacket");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text().trim() === "Save & reflect")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Why do you want it?");
+    expect(wrapper.text()).toContain("Product name");
+    expect(alert.mock.calls[0][0]).toContain("Another tab");
+    expect(failed).toHaveBeenCalledTimes(1);
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  }
+});
+it("merges legacy imports and surfaces write errors", async () => {
+  dom();
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  window.confirm = vi.fn(() => true);
+  vi.spyOn(storage, "read").mockResolvedValue({ ...state, rev: 1 });
+  const stored = vi
+    .spyOn(storage, "write")
+    .mockImplementation(async (s) => ({ ...s, rev: s.rev + 1 }));
+  const legacy = [
+    {
+      id: item.id,
+      name: "Jacket",
+      url: "",
+      notes: "old",
+      price: 75,
+      shipping: 0,
+      checked: "2026-12-01",
+      bought: "",
+      offers: [],
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Lamp",
+      url: "",
+      notes: "legacy",
+      price: 49.99,
+      shipping: 0,
+      checked: "2026-12-02",
+      bought: "",
+      offers: [],
+    },
+  ];
+  const wrapper = mount(App, {
+    attachTo: document.body,
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      stubs: { teleport: true },
+    },
+  });
+  try {
+    await vi.waitFor(() => expect(wrapper.text()).toContain("My wishlist"));
+    const input = wrapper.get('input[type="file"]');
+    const file = new File([JSON.stringify(legacy)], "old.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(input.element, "files", {
+      value: [file],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await vi.waitFor(() => expect(stored).toHaveBeenCalledTimes(1));
+    const merged = stored.mock.calls[0][0];
+    expect(merged.items).toHaveLength(2);
+    expect(merged.items[0]).toEqual(item);
+    expect(merged.items[1].name).toBe("Lamp");
+    expect(merged.items[1].price).toBe(4999);
+    stored.mockRejectedValue(Error("Another tab changed the wishlist."));
+    Object.defineProperty(input.element, "files", {
+      value: [file],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await vi.waitFor(() =>
+      expect(alert.mock.calls.at(-1)?.[0]).toContain("Another tab"),
+    );
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  }
+});
+it("accepts precomputed totals and stays fast on large lists", () => {
+  const now = Date.now();
+  const sum = totals(state, date(new Date(now)));
+  expect(assess(item, state, now, sum)).toEqual(assess(item, state, now));
+  const big = {
+    ...state,
+    items: Array.from({ length: 5000 }, (_, k) => ({
+      ...item,
+      id: String(k).padStart(36, "0"),
+      name: "Item " + k,
+    })),
+  };
+  const t = performance.now();
+  const start = totals(big, date(new Date(now)));
+  const verdicts = big.items.map((i) => assess(i, big, now, start));
+  expect(performance.now() - t).toBeLessThan(200);
+  expect(verdicts).toHaveLength(5000);
+});
